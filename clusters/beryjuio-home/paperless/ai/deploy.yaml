@@ -52,7 +52,7 @@ spec:
                 name: beryju-io-paperless
             - secretRef:
                 name: beryju-io-paperless-ai
-          image: clusterzx/paperless-ai:4.8.2@sha256:0a69d31e2f9451c342bc53ee1c5bd7bf09da7516427c3da5554d97a49e1c67c0
+          image: clusterzx/paperless-ai:4.8.4@sha256:afbdb0fa6a78c2fb785839b4ee2a19b6a23f87b534fe38aafe8c9f60a8742980
           name: app
           resources:
             limits:
