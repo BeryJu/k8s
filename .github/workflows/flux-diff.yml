@@ -18,7 +18,7 @@ jobs:
         with:
           fetch-depth: "0"
       - uses: fluxcd/flux2/action@v2.10.1
-      - uses: home-operations/flate/action@v0.8.1
+      - uses: home-operations/flate/action@v0.8.2
         with:
           cache: true
       - id: diff
