@@ -18,7 +18,7 @@
   },
   "homepage": "https://github.com/BeryJu/k8s#readme",
   "dependencies": {
-    "prettier": "^3.10.2",
+    "prettier": "^3.10.3",
     "yaml": "^2.9.1"
   },
   "private": true,
