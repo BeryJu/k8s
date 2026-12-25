@@ -28,7 +28,7 @@ spec:
         fsGroupChangePolicy: Always
       containers:
         - name: radarr
-          image: ghcr.io/home-operations/radarr:7.1.1.11035
+          image: ghcr.io/home-operations/radarr:7.1.2.11103
           resources:
             requests:
               memory: "250Mi"
