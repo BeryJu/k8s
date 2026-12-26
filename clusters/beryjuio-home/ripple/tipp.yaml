@@ -1,0 +1,573 @@
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: tipp-config
+  namespace: ripple
+data:
+  pipeline.yaml: |
+    system:
+      webserver:
+        host: 0.0.0.0              # every interface, so Docker can publish it. No auth: LAN use only
+        port: 8080
+        plugins:
+          control: {}              # runtime settings and triggers, at /control
+          graph: {}                # topology and live stats, at /graph
+          debug: {}                # live previews of the dbg_* blocks in the Graph tab, at /debug; y 0 drawn at the bottom
+
+    pipelines:
+      - id: background
+        # the base picture: an effect through a switch, to pick scenes
+        blocks:
+          clouds:
+            plugin: generators.noise
+            config:
+              output: clouds.out
+            runtime_config:
+              scale: 25             # blob size in picture pixels
+              loop: 30             # seconds until it repeats
+              contrast: 4.0          # contrast of the noise
+              colors: [[0, 0, 255], [255, 0, 0]]   # low to high; as many as you like
+              blend: 1.0            # 1 = smooth gradient between colours; lower = each holds longer, quicker change; 0 = hard edge
+          evolve:
+            plugin: generators.noise3d      # like clouds, but the blobs change shape in place
+            config:
+              output: evolve.out
+            runtime_config:
+              scale: 20             # blob size in picture pixels
+              loop: 30              # seconds until it repeats
+              evolve: 0.1           # how fast the blobs change shape
+              contrast: 4.0
+              colors: [[0, 0, 255], [255, 0, 10]]   # low to high; as many as you like
+              blend: 0.635          # 1 = smooth gradient between colours; lower = each holds longer, quicker change; 0 = hard edge
+          rainbow:
+            plugin: generators.rainbow
+            config:
+              output: rainbow.out
+            runtime_config:
+              speed: 0.25          # rainbows scrolled per second (negative reverses)
+              spread: 1.0          # full rainbows across the width
+              brightness: 1.0
+          spin:
+            plugin: generators.rainbow_spin   # the rainbow, with its direction turning
+            config:
+              output: spin.out
+            runtime_config:
+              speed: 0.25          # rainbows scrolled per second (negative reverses)
+              spread: 1.0          # full rainbows across the width
+              brightness: 1.0
+              angle: 0             # starting direction, degrees: 0 along the width, 90 along the height
+              spin: 10             # degrees the direction turns per second (negative reverses, 0 holds)
+          pick:
+            plugin: mixers.switch         # choose the scene from its card; add more 89x40 effects as inputs
+            config:
+              inputs: [pick.clouds, pick.evolve, pick.rainbow, pick.spin]
+              output: pick.out
+            runtime_config:
+              selected: pick.evolve
+              fade: 1.0            # seconds; 0 = instant cut
+          # previews on the Graph tab; remove any not needed, with its ports and connections
+          dbg_pick:
+            plugin: outputs.debug
+            config:
+              inputs: [dbg_pick.in]
+              outputs: {dbg_pick.out: dbg_pick.in}       # passes the chosen scene on to the wall's mix
+        patchbay:
+          outputs:
+            clouds.out: {width: 89, height: 40, fps: 60}
+            evolve.out: {width: 89, height: 40, fps: 60}
+            rainbow.out: {width: 89, height: 40, fps: 60}
+            spin.out: {width: 89, height: 40, fps: 60}
+            pick.out: {width: 89, height: 40, fps: 60}
+            dbg_pick.out: {width: 89, height: 40}
+          inputs:
+            pick.clouds: {width: 89, height: 40}
+            pick.evolve: {width: 89, height: 40}
+            pick.rainbow: {width: 89, height: 40}
+            pick.spin: {width: 89, height: 40}
+            dbg_pick.in: {width: 89, height: 40}
+          connections:
+            clouds.out: pick.clouds
+            evolve.out: pick.evolve
+            rainbow.out: pick.rainbow
+            spin.out: pick.spin
+            pick.out: dbg_pick.in
+
+      - id: leds
+        # two strips per controller: each strip is its own stream, from its first LED
+        blocks:
+          desk1:
+            plugin: outputs.wled
+            config:
+              input: desk1.in
+            runtime_config:
+              host: desk-leds.brs.beryju.io
+              start: 0
+          desk2:
+            plugin: outputs.wled
+            config:
+              input: desk2.in
+            runtime_config:
+              host: desk-leds.brs.beryju.io
+              start: 100              # after strip 1's 100 LEDs
+          rack1:
+            plugin: outputs.wled
+            config:
+              input: rack1.in
+            runtime_config:
+              host: wled-rack.brs.beryju.io
+              start: 0
+          rack2:
+            plugin: outputs.wled
+            config:
+              input: rack2.in
+            runtime_config:
+              host: wled-rack.brs.beryju.io
+              start: 105              # after strip 1's 105 LEDs
+        patchbay:
+          inputs:
+            desk1.in: {height: 1}
+            desk2.in: {height: 1}
+            rack1.in: {height: 1}
+            rack2.in: {height: 1}
+
+      - id: wall
+        # the background with the overlays on top, cut into one box per strip and mapped onto it
+        blocks:
+          mix:
+            plugin: mixers.layers         # first input at the bottom
+            config:
+              inputs: [mix.bottom, mix.top]
+              output: mix.out
+            runtime_config:
+              opacity: [1, 1]      # effect, overlays (fx)
+          cut:
+            plugin: maps.capture        # one cut per strip: its bounding box in the picture
+            config:
+              input: cut.in
+              outputs:
+                cut.desk1: {x: 4, y: 0, width: 31, height: 17}
+                cut.desk2: {x: 1, y: 10, width: 27, height: 18}
+                cut.rack1: {x: 68, y: 0, width: 21, height: 25}
+                cut.rack2: {x: 55, y: 0, width: 12, height: 40}
+              mask: cut.mask       # a black frame round each cut, for the dbg_frames preview
+          map_desk1:
+            plugin: maps.mapper         # desk strip 1 -> one row, in strip order (100 LEDs)
+            config:
+              input: map_desk1.in
+              output: map_desk1.out
+              marks: map_desk1.marks  # black where it samples, for the overlay preview
+              segments:
+                - {from: [24, 11], to: [30, 11], pixels: 6}  # 6
+                - {from: [30, 11], to: [30, 16], pixels: 5}  # 11
+                - {from: [30, 16], to: [0, 16], pixels: 30}  # 41
+                - {from: [0, 16], to: [0, 0], pixels: 16}  # 57
+                - {from: [0, 0], to: [25, 0], pixels: 25}  # 82
+                - {from: [25, 0], to: [25, 3], pixels: 3}  # 85
+                - {from: [25, 3], to: [10, 3], pixels: 15}  # 100
+            runtime_config:
+              area: 1.0            # how wide each LED reads, in picture pixels
+          map_desk2:
+            plugin: maps.mapper         # desk strip 2 -> one row, in strip order (100 LEDs)
+            config:
+              input: map_desk2.in
+              output: map_desk2.out
+              marks: map_desk2.marks  # black where it samples, for the overlay preview
+              segments:
+                - {from: [26, 0], to: [13, 0], pixels: 13}  # 13
+                - {from: [13, 0], to: [11, 0], pixels: 3}  # 16
+                - {from: [11, 0], to: [11, 5], pixels: 4}  # 20
+                - {from: [11, 5], to: [5, 10], pixels: 12}  # 32
+                - {from: [5, 10], to: [6, 12], pixels: 3}  # 35
+                - {from: [6, 12], to: [6, 17], pixels: 5}  # 40
+                - {from: [6, 17], to: [0, 17], pixels: 6}  # 46
+                - {from: [0, 17], to: [0, 12], pixels: 5}  # 51
+                - {from: [0, 12], to: [7, 12], pixels: 8}  # 59
+                - {from: [7, 12], to: [9, 12], pixels: 4}  # 63
+                - {from: [9, 12], to: [21, 12], pixels: 12}  # 75
+                - {from: [21, 12], to: [21, 10], pixels: 2}  # 77
+                - {from: [21, 10], to: [9, 10], pixels: 12}  # 89
+                - {from: [9, 10], to: [7, 8], pixels: 5}  # 94
+                - {from: [7, 8], to: [0, 8], pixels: 6}  # 100
+            runtime_config:
+              area: 1.0            # how wide each LED reads, in picture pixels
+          map_rack1:
+            plugin: maps.mapper         # rack strip 1 -> one row, in strip order (105 LEDs)
+            config:
+              input: map_rack1.in
+              output: map_rack1.out
+              marks: map_rack1.marks  # black where it samples, for the overlay preview
+              segments:
+                - {from: [0, 0], to: [20, 0], pixels: 20}  # 20 row 1, left to right
+                - {from: [20, 0], to: [20, 8], pixels: 8}  # 28
+                - {from: [20, 8], to: [0, 8], pixels: 20}  # 48
+                - {from: [0, 8], to: [0, 16], pixels: 9}  # 57 here
+                - {from: [0, 16], to: [20, 16], pixels: 20}  # 77
+                - {from: [20, 16], to: [20, 24], pixels: 9}  # 86
+                - {from: [20, 24], to: [0, 24], pixels: 19}  # 105 end of strip 1
+            runtime_config:
+              area: 1.0            # how wide each LED reads, in picture pixels
+          map_rack2:
+            plugin: maps.mapper         # rack strip 2 -> one row, in strip order (100 LEDs)
+            config:
+              input: map_rack2.in
+              output: map_rack2.out
+              marks: map_rack2.marks  # black where it samples, for the overlay preview
+              segments:
+                - {from: [11, 0], to: [11, 39], pixels: 39}  # 39
+                - {from: [11, 39], to: [0, 39], pixels: 11}  # 50
+                - {from: [0, 39], to: [0, 0], pixels: 39}  # 89
+                - {from: [0, 0], to: [11, 0], pixels: 11}  # 100
+            runtime_config:
+              area: 1.0            # how wide each LED reads, in picture pixels
+          # previews on the Graph tab; remove any not needed, with its ports and connections
+          dbg_mix:
+            plugin: outputs.debug
+            config:
+              inputs: [dbg_mix.in]
+              outputs: {dbg_mix.out: dbg_mix.in, dbg_mix.frames: dbg_mix.in}   # on to cut, and to ov_cut
+          dbg_cut:
+            plugin: outputs.debug          # passes each cut on to its map and its overlay mixer
+            config:
+              inputs: [dbg_cut.desk1, dbg_cut.desk2, dbg_cut.rack1, dbg_cut.rack2]
+              outputs:             # output: the input it repeats
+                dbg_cut.desk1: dbg_cut.desk1
+                dbg_cut.desk2: dbg_cut.desk2
+                dbg_cut.rack1: dbg_cut.rack1
+                dbg_cut.rack2: dbg_cut.rack2
+                dbg_cut.desk1_ov: dbg_cut.desk1
+                dbg_cut.desk2_ov: dbg_cut.desk2
+                dbg_cut.rack1_ov: dbg_cut.rack1
+                dbg_cut.rack2_ov: dbg_cut.rack2
+          dbg_strip:
+            plugin: outputs.debug
+            config:
+              inputs: [dbg_strip.desk1, dbg_strip.desk2, dbg_strip.rack1, dbg_strip.rack2]
+              outputs:             # on to the LEDs
+                dbg_strip.desk1: dbg_strip.desk1
+                dbg_strip.desk2: dbg_strip.desk2
+                dbg_strip.rack1: dbg_strip.rack1
+                dbg_strip.rack2: dbg_strip.rack2
+          ov_desk1:
+            plugin: mixers.layers         # cut.desk1, with map_desk1's marks on top
+            config:
+              inputs: [ov_desk1.picture, ov_desk1.marks]
+              output: ov_desk1.out
+            runtime_config:
+              opacity: [1, 1]      # picture, marks
+          ov_desk2:
+            plugin: mixers.layers         # cut.desk2, with map_desk2's marks on top
+            config:
+              inputs: [ov_desk2.picture, ov_desk2.marks]
+              output: ov_desk2.out
+            runtime_config:
+              opacity: [1, 1]      # picture, marks
+          ov_rack1:
+            plugin: mixers.layers         # cut.rack1, with map_rack1's marks on top
+            config:
+              inputs: [ov_rack1.picture, ov_rack1.marks]
+              output: ov_rack1.out
+            runtime_config:
+              opacity: [1, 1]      # picture, marks
+          ov_rack2:
+            plugin: mixers.layers         # cut.rack2, with map_rack2's marks on top
+            config:
+              inputs: [ov_rack2.picture, ov_rack2.marks]
+              output: ov_rack2.out
+            runtime_config:
+              opacity: [1, 1]      # picture, marks
+          dbg_overlay:
+            plugin: outputs.debug
+            config:
+              inputs: [dbg_overlay.desk1, dbg_overlay.desk2, dbg_overlay.rack1, dbg_overlay.rack2]
+          ov_cut:
+            plugin: mixers.layers         # the whole picture, with cut's frames on top
+            config:
+              inputs: [ov_cut.picture, ov_cut.mask]
+              output: ov_cut.out
+            runtime_config:
+              opacity: [1, 1]      # picture, frames
+          dbg_frames:
+            plugin: outputs.debug
+            config:
+              inputs: [dbg_frames.in]
+        patchbay:
+          outputs:
+            mix.out: {width: 89, height: 40, fps: 60}
+            cut.mask: {width: 89, height: 40}              # the input's size
+            cut.desk1: {width: 31, height: 17}
+            cut.desk2: {width: 27, height: 18}
+            cut.rack1: {width: 21, height: 25}
+            cut.rack2: {width: 12, height: 40}
+            map_desk1.out: {width: 100, height: 1}
+            map_desk2.out: {width: 100, height: 1}
+            map_rack1.out: {width: 105, height: 1}
+            map_rack2.out: {width: 100, height: 1}
+            map_desk1.marks: {width: 31, height: 17}
+            map_desk2.marks: {width: 27, height: 18}
+            map_rack1.marks: {width: 21, height: 25}
+            map_rack2.marks: {width: 12, height: 40}
+            dbg_mix.out: {width: 89, height: 40}
+            dbg_mix.frames: {width: 89, height: 40}
+            dbg_cut.desk1: {width: 31, height: 17}
+            dbg_cut.desk2: {width: 27, height: 18}
+            dbg_cut.rack1: {width: 21, height: 25}
+            dbg_cut.rack2: {width: 12, height: 40}
+            dbg_cut.desk1_ov: {width: 31, height: 17}
+            dbg_cut.desk2_ov: {width: 27, height: 18}
+            dbg_cut.rack1_ov: {width: 21, height: 25}
+            dbg_cut.rack2_ov: {width: 12, height: 40}
+            dbg_strip.desk1: {width: 100, height: 1}
+            dbg_strip.desk2: {width: 100, height: 1}
+            dbg_strip.rack1: {width: 105, height: 1}
+            dbg_strip.rack2: {width: 100, height: 1}
+            ov_desk1.out: {width: 31, height: 17, fps: 30}
+            ov_desk2.out: {width: 27, height: 18, fps: 30}
+            ov_rack1.out: {width: 21, height: 25, fps: 30}
+            ov_rack2.out: {width: 12, height: 40, fps: 30}
+            ov_cut.out: {width: 89, height: 40, fps: 30}
+          inputs:
+            mix.bottom: {width: 89, height: 40}
+            mix.top: {width: 89, height: 40}
+            cut.in: {width: 89, height: 40}
+            map_desk1.in: {width: 31, height: 17}
+            map_desk2.in: {width: 27, height: 18}
+            map_rack1.in: {width: 21, height: 25}
+            map_rack2.in: {width: 12, height: 40}
+            dbg_mix.in: {width: 89, height: 40}
+            dbg_cut.desk1: {width: 31, height: 17}
+            dbg_cut.desk2: {width: 27, height: 18}
+            dbg_cut.rack1: {width: 21, height: 25}
+            dbg_cut.rack2: {width: 12, height: 40}
+            dbg_strip.desk1: {width: 100, height: 1}
+            dbg_strip.desk2: {width: 100, height: 1}
+            dbg_strip.rack1: {width: 105, height: 1}
+            dbg_strip.rack2: {width: 100, height: 1}
+            ov_desk1.picture: {width: 31, height: 17}
+            ov_desk1.marks: {width: 31, height: 17}
+            ov_desk2.picture: {width: 27, height: 18}
+            ov_desk2.marks: {width: 27, height: 18}
+            ov_rack1.picture: {width: 21, height: 25}
+            ov_rack1.marks: {width: 21, height: 25}
+            ov_rack2.picture: {width: 12, height: 40}
+            ov_rack2.marks: {width: 12, height: 40}
+            dbg_overlay.desk1: {width: 31, height: 17}
+            dbg_overlay.desk2: {width: 27, height: 18}
+            dbg_overlay.rack1: {width: 21, height: 25}
+            dbg_overlay.rack2: {width: 12, height: 40}
+            ov_cut.picture: {width: 89, height: 40}
+            ov_cut.mask: {width: 89, height: 40}
+            dbg_frames.in: {width: 89, height: 40}
+          connections:
+            mix.out: dbg_mix.in                           # every stage runs through its preview
+            dbg_mix.out: cut.in
+            cut.desk1: dbg_cut.desk1
+            cut.desk2: dbg_cut.desk2
+            cut.rack1: dbg_cut.rack1
+            cut.rack2: dbg_cut.rack2
+            dbg_cut.desk1: map_desk1.in
+            dbg_cut.desk2: map_desk2.in
+            dbg_cut.rack1: map_rack1.in
+            dbg_cut.rack2: map_rack2.in
+            dbg_cut.desk1_ov: ov_desk1.picture
+            dbg_cut.desk2_ov: ov_desk2.picture
+            dbg_cut.rack1_ov: ov_rack1.picture
+            dbg_cut.rack2_ov: ov_rack2.picture
+            map_desk1.out: dbg_strip.desk1                 # then on to the LEDs, at the top level
+            map_desk2.out: dbg_strip.desk2
+            map_rack1.out: dbg_strip.rack1
+            map_rack2.out: dbg_strip.rack2
+            map_desk1.marks: ov_desk1.marks
+            map_desk2.marks: ov_desk2.marks
+            map_rack1.marks: ov_rack1.marks
+            map_rack2.marks: ov_rack2.marks
+            ov_desk1.out: dbg_overlay.desk1
+            ov_desk2.out: dbg_overlay.desk2
+            ov_rack1.out: dbg_overlay.rack1
+            ov_rack2.out: dbg_overlay.rack2
+            dbg_mix.frames: ov_cut.picture
+            cut.mask: ov_cut.mask
+            ov_cut.out: dbg_frames.in
+
+      - id: fx
+        # the overlays, see-through when idle: waves and the flash, each buffered
+        blocks:
+          ripple:
+            plugin: generators.wave           # a wave per "spawn" trigger; see-through elsewhere
+            config:
+              output: ripple.out
+              max_waves: 32
+            runtime_config:
+              angle: 45                   # degrees, y up: 0 left→right, 90 bottom→top, 180 right→left, 270 top→bottom, 45 diagonal from the bottom-left
+              speed: 20            # picture pixels per second: crosses the 89 px in about 4.5 s
+              width: 38
+              softness: 0.165      # 0 hard-edged band … 1 soft to the centre
+              front_color: [0, 255, 2]   # the leading edge; back_color the trailing edge, blended between
+              back_color: [0, 0, 0]
+          strobe:
+            plugin: generators.flash          # "flash" trigger: count flashes over everything; see-through otherwise
+            config:
+              output: strobe.out
+            runtime_config:
+              color: [255, 0, 8]
+              rate: 1.5            # flashes per second
+              duty: 0.74           # lit for about three quarters of each flash
+              count: 5
+              fade: 1.0            # 0 hard on/off … 1 a smooth swell up and down
+          buf_wave:
+            plugin: mixers.buffer         # passes the waves on only when they change
+            config:
+              input: buf_wave.in
+              output: buf_wave.out
+          buf_flash:
+            plugin: mixers.buffer         # passes the flash on only when it changes
+            config:
+              input: buf_flash.in
+              output: buf_flash.out
+          fx:
+            plugin: mixers.layers         # the overlays: waves, then the flash on top
+            config:
+              inputs: [fx.wave, fx.flash]
+              output: fx.out
+            runtime_config:
+              opacity: [1, 1]      # waves, flash
+          # previews on the Graph tab; remove any not needed, with its ports and connections
+          dbg_fx:
+            plugin: outputs.debug
+            config:
+              inputs: [dbg_fx.in]
+              outputs: {dbg_fx.out: dbg_fx.in}           # passes the overlays on to the wall's mix
+        patchbay:
+          outputs:
+            ripple.out: {width: 89, height: 40, fps: 60}
+            strobe.out: {width: 89, height: 40, fps: 60}
+            buf_wave.out: {width: 89, height: 40}
+            buf_flash.out: {width: 89, height: 40}
+            fx.out: {width: 89, height: 40, fps: 60}
+            dbg_fx.out: {width: 89, height: 40}
+          inputs:
+            buf_wave.in: {width: 89, height: 40}
+            buf_flash.in: {width: 89, height: 40}
+            fx.wave: {width: 89, height: 40}
+            fx.flash: {width: 89, height: 40}
+            dbg_fx.in: {width: 89, height: 40}
+          connections:
+            ripple.out: buf_wave.in
+            fx.out: dbg_fx.in                           # the overlays run through their preview
+            strobe.out: buf_flash.in
+            buf_wave.out: fx.wave
+            buf_flash.out: fx.flash
+
+    patchbay:
+      connections:
+        wall.dbg_strip.desk1: leds.desk1.in
+        wall.dbg_strip.desk2: leds.desk2.in
+        wall.dbg_strip.rack1: leds.rack1.in
+        wall.dbg_strip.rack2: leds.rack2.in
+        background.dbg_pick.out: wall.mix.bottom
+        fx.dbg_fx.out: wall.mix.top
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: tipp
+  namespace: ripple
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels: { app: tipp }
+  template:
+    metadata:
+      labels: { app: tipp }
+    spec:
+      # hostNetwork: true      # if UDP from the pod network can't reach WLED
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+      containers:
+        - name: tipp
+          image: ghcr.io/ripplefcl/tipp:latest
+          args: ["run", "/config/pipeline.yaml"]
+          ports:
+            - { name: http, containerPort: 8080 }
+          volumeMounts:
+            - { name: config, mountPath: /config, readOnly: true }
+          readinessProbe:
+            tcpSocket: { port: http }
+            periodSeconds: 10
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { memory: 512Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+      volumes:
+        - name: config
+          configMap:
+            name: tipp-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: tipp
+  namespace: ripple
+spec:
+  selector: { app: tipp }
+  ports:
+    - { name: http, port: 8080, targetPort: http }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: tipp-web
+  namespace: ripple
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: tipp-web }
+  template:
+    metadata:
+      labels: { app: tipp-web }
+    spec:
+      containers:
+        - name: web
+          image: ghcr.io/ripplefcl/tipp-web:latest
+          env:
+            # nginx doesn't use DNS search domains: give the Service's full name
+            - { name: TIPP_UPSTREAM, value: tipp.tipp.svc.cluster.local:8080 }
+          ports:
+            - { name: http, containerPort: 80 }
+          readinessProbe:
+            httpGet: { path: /, port: http }
+            periodSeconds: 10
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
+            limits: { memory: 64Mi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: tipp-web
+  namespace: ripple
+spec:
+  selector: { app: tipp-web }
+  ports:
+    - { name: http, port: 80, targetPort: http }
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: tipp-web
+  namespace: ripple
+spec:
+  rules:
+    - host: lights.${CLUSTER_NAME}.k8s.beryju.io
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service: {name: tipp-web, port: {number: 80}}
