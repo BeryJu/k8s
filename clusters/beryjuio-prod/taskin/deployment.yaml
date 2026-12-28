@@ -26,7 +26,7 @@ spec:
               value: /data/database.db
             - name: CONFIG_PATH
               value: /data/config.yml
-          image: ghcr.io/ripplefcl/taskin:2.0
+          image: ghcr.io/ripplefcl/taskin:2.1
           name: taskin
           livenessProbe:
             httpGet:
