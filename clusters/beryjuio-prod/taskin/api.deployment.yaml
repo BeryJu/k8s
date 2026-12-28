@@ -26,7 +26,9 @@ spec:
         - env:
             - name: DB_PATH
               value: /data/database.db
-          image: ghcr.io/ripplefcl/taskin-api:0.1.4
+            - name: CONFIG_PATH
+              value: /data/config.yml
+          image: ghcr.io/ripplefcl/taskin-api:1.20.0
           name: taskin
           livenessProbe:
             httpGet:

@@ -23,7 +23,7 @@ spec:
         - env:
             - name: API_URL
               value: "http://taskin-api:8080/"
-          image: ghcr.io/ripplefcl/taskin-ui:0.1.4
+          image: ghcr.io/ripplefcl/taskin-api:1.20.0
           name: taskin
           livenessProbe:
             httpGet:
