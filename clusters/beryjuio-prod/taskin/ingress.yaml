@@ -13,7 +13,7 @@ spec:
         paths:
           - backend:
               service:
-                name: taskin-ui
+                name: taskin
                 port:
                   name: http
             path: /

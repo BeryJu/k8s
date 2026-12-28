@@ -585,7 +585,7 @@ spec:
           - path: /
             pathType: Prefix
             backend:
-              service: {name: tipp-web, port: {number: 80}}
+              service: { name: tipp-web, port: { number: 80 } }
   tls:
     - hosts:
         - ripple-tipp.${CLUSTER_NAME}.k8s.beryju.io
