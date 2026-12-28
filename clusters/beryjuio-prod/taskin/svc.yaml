@@ -8,9 +8,9 @@ metadata:
 spec:
   ports:
     - name: http
-      port: 8080
+      port: 8000
       protocol: TCP
-      targetPort: 8080
+      targetPort: 8000
   selector:
     app.kubernetes.io/name: taskin
   type: ClusterIP

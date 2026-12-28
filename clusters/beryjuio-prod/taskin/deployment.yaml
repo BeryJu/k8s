@@ -31,9 +31,9 @@ spec:
           livenessProbe:
             httpGet:
               path: /categories
-              port: 8080
+              port: 8000
           ports:
-            - containerPort: 8080
+            - containerPort: 8000
               name: http
           resources: {}
           volumeMounts:
