@@ -1,0 +1,27 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: taskin-reset
+  namespace: taskin
+spec:
+  schedule: "0 3 * * *"
+  timeZone: Europe/London
+  concurrencyPolicy: Forbid
+  jobTemplate:
+    spec:
+      backoffLimit: 3
+      template:
+        metadata:
+          labels:
+            # sidecar would keep the job pod alive forever
+            sidecar.istio.io/inject: "false"
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: reset
+              image: curlimages/curl:8.11.1
+              args:
+                - -fsS
+                - -X
+                - POST
+                - http://taskin.taskin.svc.cluster.local:8000/api/reset
